@@ -15,6 +15,18 @@
 homepage: "https://www.comprend.com?utm_source=gtm-community-template-gallery&utm_medium=openai-ads"
 documentation: "https://github.com/comprend-gtm-templates/openai-ads/blob/main/README.md"
 versions:
+  - sha: efe4b9e7e46aed492d8c826334624623e4db015a
+    changeNotes: |-
+      Events like view_item_list often have no ecommerce.currency,
+      so the template sent invalid events that the SDK then dropped.
+      - Read items[].currency when present. A valid code is sent on the item
+        and used to convert the price. An invalid code is logged and ignored,
+        and the item falls back to the event currency.
+      - When neither an item nor an event currency resolves, leave out the
+        item amount, log it, and still send the event.
+      - Items behave as before when the event has a currency.
+      Rows in OpenAI shape are unchanged: an amount without any currency still
+      fails the tag.
   - sha: f270d1be8c9e6703e0ba89a080189b2aac057b6a
     changeNotes: |-
       Initial release
