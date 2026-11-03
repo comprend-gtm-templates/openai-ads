@@ -373,13 +373,31 @@ function toContent(row, eventCurrency, errors) {
     addString(content, 'name', row.item_name);
     content.content_type = 'product';
     addQuantity(content, row.quantity, errors);
+
+    // GA4 items have no currency of their own, but some sites push one. An
+    // unusable value is ignored so the item can still use the event currency.
+    let itemCurrency;
+    if (hasValue(row.currency)) {
+      itemCurrency = normaliseCurrency(row.currency);
+      if (!itemCurrency) log('Content currency must be a 3-letter ISO 4217 code, got "' + makeString(row.currency) + '", ignored.');
+    }
+    const priceCurrency = itemCurrency || eventCurrency;
+
     if (hasValue(row.price)) {
       // GA4 prices are major units (12.99), so they are always scaled.
-      const amount = toMinorUnits(row.price, eventCurrency, true);
+      const amount = toMinorUnits(row.price, priceCurrency, true);
       if (amount === undefined) {
         errors.push('Content price must be numeric, got "' + makeString(row.price) + '".');
+      } else if (!priceCurrency) {
+        // The Pixel rejects the whole event (missing_currency) when an item
+        // amount has neither an item nor an event currency. GA4 only requires
+        // a currency when value is set, so browse events such as
+        // view_item_list often lack one. The price is dropped and the event
+        // is still sent.
+        log('Content price for "' + makeString(row.item_id || row.item_name || '') + '" dropped: no item or event currency.');
       } else {
         content.amount = amount;
+        if (itemCurrency) content.currency = itemCurrency;
       }
     }
     return hasKeys(content) ? content : null;

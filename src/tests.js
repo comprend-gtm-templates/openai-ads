@@ -885,3 +885,66 @@ runCode({ pixelIds: 'px_a', loadScript: true, initPixels: true, sendEvent: false
 
 assertApi('gtmOnFailure').wasCalled();
 assertApi('gtmOnSuccess').wasNotCalled();
+
+// ============================================================================
+// 25 - Drops a GA4 item price that has no item or event currency instead of sending an invalid event
+// ============================================================================
+let calls = [], logs = [];
+mock('createArgumentsQueue', function(fnKey, arrayKey) {
+  return function(command, arg1, arg2, arg3, arg4) {
+    calls.push([command, arg1, arg2, arg3, arg4]);
+  };
+});
+mock('injectScript', function(url, onSuccess, onFailure, cacheToken) {
+  onSuccess();
+});
+mock('getContainerVersion', { debugMode: false, previewMode: false });
+mock('logToConsole', function(message) {
+  logs.push(message);
+});
+mock('copyFromDataLayer', function(key) {
+  return ({
+    event: 'view_item_list',
+    ecommerce: {
+      items: [
+        { item_id: 'sku_1', item_name: 'Starter', price: 12.99 },
+        { item_id: 'sku_2', item_name: 'Pro', price: 20, currency: 'eur' },
+        { item_id: 'sku_3', price: 5, currency: 'Euro' }
+      ]
+    }
+  })[key];
+});
+
+// No event currency: items without a usable currency lose their price, an
+// item with its own currency keeps it, and the event is still sent.
+runCode({ pixelIds: 'px_a', loadScript: false, initPixels: false, sendEvent: true, ecomIntegration: true, enableDebug: true });
+
+assertThat(calls).hasLength(1);
+assertThat(calls[0].slice(0, 4)).isEqualTo(['measureSingle', 'px_a', 'contents_viewed', {
+  type: 'contents',
+  contents: [
+    { id: 'sku_1', name: 'Starter', content_type: 'product' },
+    { id: 'sku_2', name: 'Pro', content_type: 'product', amount: 2000, currency: 'EUR' },
+    { id: 'sku_3', content_type: 'product' }
+  ]
+}]);
+const joinedLogs = logs.join('|');
+assertThat(joinedLogs.indexOf('"sku_1" dropped') !== -1, 'sku_1 price drop should be logged').isTrue();
+assertThat(joinedLogs.indexOf('"Euro", ignored') !== -1, 'invalid item currency should be logged').isTrue();
+assertThat(joinedLogs.indexOf('"sku_3" dropped') !== -1, 'sku_3 price drop should be logged').isTrue();
+assertApi('gtmOnSuccess').wasCalled();
+
+// With an event currency every item keeps its price, and a valid item
+// currency is still sent on its item.
+calls = [];
+runCode({ pixelIds: 'px_a', loadScript: false, initPixels: false, sendEvent: true, ecomIntegration: true, currency: 'USD' });
+
+assertThat(calls[0][3]).isEqualTo({
+  type: 'contents',
+  currency: 'USD',
+  contents: [
+    { id: 'sku_1', name: 'Starter', content_type: 'product', amount: 1299 },
+    { id: 'sku_2', name: 'Pro', content_type: 'product', amount: 2000, currency: 'EUR' },
+    { id: 'sku_3', content_type: 'product', amount: 500 }
+  ]
+});
